@@ -111,25 +111,55 @@ function findMatchingPayee(description, payees) {
 
 // ── Duplicate Detection ────────────────────────────────────────────────────────
 
-// Builds a fast lookup map: "date||amount" → [payeeNames (lowercase)]
-function buildExistingLookup(existingTransactions) {
-  const map = new Map();
-  for (const tx of existingTransactions) {
-    const key = `${tx.date}||${tx.amount}`;
-    if (!map.has(key)) map.set(key, []);
-    const pn = (tx.payeeName || "").toLowerCase().trim();
-    if (pn) map.get(key).push(pn);
-  }
-  return map;
+function dupKey(date, amount) {
+  return `${date}||${Math.round(amount * 100)}`;
 }
 
-// A row is a duplicate if an existing transaction shares the same date, amount,
-// and description (matched bidirectionally against the stored payee name).
-function checkIsDuplicate(date, description, amount, existingLookup) {
-  const names = existingLookup.get(`${date}||${amount}`);
-  if (!names || names.length === 0) return false;
-  const desc = description.toLowerCase().trim();
-  return names.some((pn) => pn === desc || desc.includes(pn) || pn.includes(desc));
+// True when the bank description plausibly names the stored payee: either the
+// description resolves to that same payee, or one text contains the other after
+// normalising punctuation ("ATT*BILL PAYMENT" ↔ "AT&T", "LORI'S GIFTS" ↔ "Lori's Gifts").
+function namesMatch(description, matchedPayee, storedName) {
+  if (!storedName) return false;
+  const stored = matchVariants(storedName);
+  if (matchedPayee && matchVariants(matchedPayee.name)[0] === stored[0]) return true;
+  return matchVariants(description).some((d) =>
+    stored.some((s) => s && d && (d.includes(s) || s.includes(d)))
+  );
+}
+
+// Flags import rows that are already in the account. Keyed on date + amount;
+// each existing transaction can absorb only ONE import row, so three identical
+// $39.99 charges on one day against one stored charge leave two to import.
+// Pass 1 pairs rows whose names agree; pass 2 pairs any remaining same-date,
+// same-amount rows — the stored payee name is often a rename the bank text
+// never contains ("Beffy Lubbock" for "SP BEEFY LUBBOCK TX"). Flagged rows are
+// only pre-unchecked, so a coincidental match can still be ticked back in.
+function markDuplicates(rows, existingTransactions) {
+  const pool = new Map();
+  for (const tx of existingTransactions) {
+    if (!tx.date || typeof tx.amount !== "number") continue;
+    const key = dupKey(tx.date, tx.amount);
+    if (!pool.has(key)) pool.set(key, []);
+    pool.get(key).push(tx.payeeName || "");
+  }
+  for (const row of rows) { row.isDuplicate = false; row.duplicateOf = null; }
+
+  for (const row of rows) {
+    const list = pool.get(dupKey(row.date, row.amount));
+    if (!list) continue;
+    const i = list.findIndex((pn) => namesMatch(row.description, row.matchedPayee, pn));
+    if (i === -1) continue;
+    row.isDuplicate = true;
+    row.duplicateOf = list.splice(i, 1)[0];
+  }
+  for (const row of rows) {
+    if (row.isDuplicate) continue;
+    const list = pool.get(dupKey(row.date, row.amount));
+    if (!list || list.length === 0) continue;
+    row.isDuplicate = true;
+    row.duplicateOf = list.shift();
+  }
+  for (const row of rows) row.skip = row.isDuplicate;
 }
 
 const _fmt = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
@@ -144,9 +174,6 @@ function formatAmt(amount) {
 export function showImportModal(accountId, categories, payees, existingTransactions = []) {
   const el = document.createElement("div");
   el.className = "import-modal";
-
-  // Pre-build lookup for O(1) duplicate detection
-  const existingLookup = buildExistingLookup(existingTransactions);
 
   // Persists across step nav so Back from step 2 can reuse the parsed CSV
   let _csvRows = null;
@@ -381,7 +408,6 @@ export function showImportModal(accountId, categories, payees, existingTransacti
           for (const [suffix, amt] of [["PURCHASES", purchasesAmt], ["CASHOVER", cashoverAmt]]) {
             const splitPayeeName = `${firstWord} ${suffix}`;
             const matched = findMatchingPayee(splitPayeeName, payees);
-            const isDupe  = checkIsDuplicate(date, splitPayeeName, amt, existingLookup);
             parsed.push({
               date,
               description: splitPayeeName,
@@ -390,15 +416,12 @@ export function showImportModal(accountId, categories, payees, existingTransacti
               payeeName: matched ? matched.name : splitPayeeName,
               subcategoryId: matched ? (matched.subcategoryId || null) : null,
               isNew: !matched,
-              isDuplicate: isDupe,
-              skip: isDupe,
             });
           }
           continue;
         }
 
         const matched = findMatchingPayee(desc, payees);
-        const isDupe = checkIsDuplicate(date, desc, amount, existingLookup);
         parsed.push({
           date,
           description: desc,
@@ -407,10 +430,9 @@ export function showImportModal(accountId, categories, payees, existingTransacti
           payeeName: matched ? matched.name : "",
           subcategoryId: matched ? (matched.subcategoryId || null) : null,
           isNew: !matched,
-          isDuplicate: isDupe,
-          skip: isDupe,
         });
       }
+      markDuplicates(parsed, existingTransactions);
 
       if (parsed.length === 0) {
         el.querySelector("#imp-map-err").textContent =
@@ -548,7 +570,7 @@ export function showImportModal(accountId, categories, payees, existingTransacti
         ? "border-color:var(--color-warning)"
         : "";
       const dupeBadgeHtml = row.isDuplicate
-        ? `<span class="imp-dupe-badge">Duplicate</span>`
+        ? `<span class="imp-dupe-badge" title="Already in this account as: ${escHtml(row.duplicateOf || "(no payee)")}">Duplicate</span>`
         : "";
 
       tr.innerHTML = `
