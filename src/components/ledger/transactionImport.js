@@ -109,6 +109,14 @@ function findMatchingPayee(description, payees) {
   return best;
 }
 
+// True when a payee name would be found in this bank description by the same
+// matching future imports use. A name that fails this (usually a typo, e.g.
+// "Beffy" for "SP BEEFY LUBBOCK TX") never auto-matches again and defeats
+// duplicate detection, so the review step refuses to import it.
+function payeeFitsDescription(name, description) {
+  return !!name && findMatchingPayee(description, [{ name }]) !== null;
+}
+
 // ── Duplicate Detection ────────────────────────────────────────────────────────
 
 function dupKey(date, amount) {
@@ -557,6 +565,19 @@ export function showImportModal(accountId, categories, payees, existingTransacti
       });
     }
 
+    // Red border + tooltip on a payee name that the bank description doesn't contain
+    function markMismatch(row, bad) {
+      row.mismatch = bad;
+      const input = row.inputEl;
+      if (!input) return;
+      if (bad) {
+        input.style.borderColor = "var(--color-danger)";
+        input.title = `"${row.payeeName}" doesn't appear in the bank description — check the spelling`;
+      } else {
+        input.title = "";
+      }
+    }
+
     const tbody = el.querySelector("#imp-tbody");
 
     parsedRows.forEach((row) => {
@@ -592,18 +613,24 @@ export function showImportModal(accountId, categories, payees, existingTransacti
 
       // Payee input → live known/unknown detection
       const payeeInput = tr.querySelector(".imp-payee-input");
+      row.inputEl = payeeInput;
       payeeInput.addEventListener("input", () => {
         const name = payeeInput.value.trim();
         const match = payees.find((p) => p.name.toLowerCase() === name.toLowerCase());
         row.payeeName = name;
         const subcatCell = tr.querySelector(".imp-subcat-cell");
+        if (name && !payeeFitsDescription(name, row.description)) {
+          markMismatch(row, true);
+        } else {
+          markMismatch(row, false);
+        }
         if (match) {
-          payeeInput.style.borderColor = "var(--color-success)";
+          if (!row.mismatch) payeeInput.style.borderColor = "var(--color-success)";
           row.subcategoryId = match.subcategoryId || null;
           row.isNew = false;
           subcatCell.innerHTML = buildSubcatCell(true, row.subcategoryId);
         } else {
-          payeeInput.style.borderColor = name ? "var(--color-warning)" : "";
+          if (!row.mismatch) payeeInput.style.borderColor = name ? "var(--color-warning)" : "";
           row.isNew = !!name;
           row.subcategoryId = null;
           subcatCell.innerHTML = buildSubcatCell(false, null);
@@ -657,6 +684,16 @@ export function showImportModal(accountId, categories, payees, existingTransacti
       const missing = toImport.filter((r) => !r.payeeName.trim());
       if (missing.length > 0) {
         errEl.textContent = `${missing.length} selected row(s) have no payee name. Assign a payee or deselect them.`;
+        return;
+      }
+      const mismatched = toImport.filter((r) => !payeeFitsDescription(r.payeeName.trim(), r.description));
+      if (mismatched.length > 0) {
+        mismatched.forEach((r) => markMismatch(r, true));
+        errEl.textContent =
+          `${mismatched.length} payee name(s) (outlined in red) don't appear in their bank description. ` +
+          `Fix the spelling — e.g. "Beefy" for "SP BEEFY LUBBOCK TX" — or deselect the row.`;
+        mismatched[0].inputEl?.scrollIntoView({ block: "center" });
+        mismatched[0].inputEl?.focus();
         return;
       }
 
