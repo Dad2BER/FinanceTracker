@@ -4,6 +4,7 @@ import { attachTableFilter } from "../../utils/tableFilter.js";
 import { Modal } from "../ui/modal.js";
 import { updateDividendBySymbol } from "../../state.js";
 import { createPieChart } from "../dashboard/pieChart.js";
+import { stockAnalysisUrl } from "../../utils/symbols.js";
 
 // ── Label maps ────────────────────────────────────────────────────────────────
 const ORIGIN_LABELS = { domestic: "Domestic", international: "International" };
@@ -195,9 +196,10 @@ function buildRow(entry, prices, quoteDetails, pricesLoading) {
 
   if (!isCash) {
     tr.querySelector("[data-action='info']")?.addEventListener("click", () => {
-      const sym   = symbol.toLowerCase();
-      const isEtf = entry.instruments.has("etf") || entry.instruments.has("fund");
-      window.open(`https://stockanalysis.com/${isEtf ? "etf" : "stocks"}/${sym}/`, "_blank", "noopener");
+      // When accounts disagree, Fund wins over ETF, ETF over Stock.
+      const instr = entry.instruments.has("fund") ? "fund"
+                  : entry.instruments.has("etf")  ? "etf" : "";
+      window.open(stockAnalysisUrl(symbol, instr), "_blank", "noopener");
     });
   }
   tr.querySelector(".dividend-edit-btn")?.addEventListener("click", () =>

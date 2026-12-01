@@ -28,3 +28,13 @@ export function finnhubSymbolCandidates(symbol) {
 export function isMutualFundTicker(symbol) {
   return /^[A-Z]{4}X$/.test(symbol);
 }
+
+/**
+ * StockAnalysis.com quote page for a holding, by instrument type:
+ * Fund → /quote/mutf/<SYM>/, ETF → /etf/<sym>/, anything else → /stocks/<sym>/.
+ */
+export function stockAnalysisUrl(symbol, instrumentType) {
+  if (instrumentType === "fund") return `https://stockanalysis.com/quote/mutf/${symbol.toUpperCase()}/`;
+  const sym = symbol.toLowerCase();
+  return `https://stockanalysis.com/${instrumentType === "etf" ? "etf" : "stocks"}/${sym}/`;
+}

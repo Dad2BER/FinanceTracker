@@ -3,6 +3,7 @@ import { showConfirmDialog } from "../ui/confirmDialog.js";
 import { deleteHolding } from "../../state.js";
 import { formatCurrency } from "../../utils/currency.js";
 import { createLoadingSpinner } from "../ui/loadingSpinner.js";
+import { stockAnalysisUrl } from "../../utils/symbols.js";
 
 const ORIGIN_LABELS = { domestic: "Domestic", international: "International" };
 
@@ -103,9 +104,7 @@ export function createHoldingRow(accountId, holding, prices, quoteDetails, price
 
   if (!isCash) {
     tr.querySelector("[data-action='info']").addEventListener("click", () => {
-      const sym  = holding.symbol.toLowerCase();
-      const isEtf = holding.instrumentType === "etf" || holding.instrumentType === "fund";
-      window.open(`https://stockanalysis.com/${isEtf ? "etf" : "stocks"}/${sym}/`, "_blank", "noopener");
+      window.open(stockAnalysisUrl(holding.symbol, holding.instrumentType), "_blank", "noopener");
     });
   }
 
