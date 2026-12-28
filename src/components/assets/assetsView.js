@@ -2,7 +2,7 @@ import { formatCurrency } from "../../utils/currency.js";
 import { createLoadingSpinner } from "../ui/loadingSpinner.js";
 import { attachTableFilter } from "../../utils/tableFilter.js";
 import { Modal } from "../ui/modal.js";
-import { updateDividendBySymbol } from "../../state.js";
+import { updateDividendBySymbol, updateFocusBySymbol, getFocusOptions } from "../../state.js";
 import { createPieChart } from "../dashboard/pieChart.js";
 import { stockAnalysisUrl } from "../../utils/symbols.js";
 
@@ -87,6 +87,7 @@ function aggregateHoldings(accounts) {
         if (h.origin)         e.origins.add(h.origin);
         if (h.assetType)      e.types.add(h.assetType);
         if (h.instrumentType) e.instruments.add(h.instrumentType);
+        if (h.focus)          e.focuses.add(h.focus);
         // Use first non-zero dividendPerShare found for this symbol
         if (!e.dividendPerShare && h.dividendPerShare > 0) e.dividendPerShare = h.dividendPerShare;
         // DRIP: true only if ALL holdings of this symbol are reinvested
@@ -102,6 +103,7 @@ function aggregateHoldings(accounts) {
           origins:            new Set(h.origin         ? [h.origin]         : []),
           types:              new Set(h.assetType      ? [h.assetType]      : []),
           instruments:        new Set(h.instrumentType ? [h.instrumentType] : []),
+          focuses:            new Set(h.focus          ? [h.focus]          : []),
           dividendPerShare:   (h.dividendPerShare > 0) ? h.dividendPerShare : null,
           dividendReinvested: h.dividendReinvested ?? false,
           // Per-breakdown share totals, since a symbol can span multiple accounts
@@ -120,6 +122,11 @@ function aggregateHoldings(accounts) {
   });
 
   return map;
+}
+
+// Focus is free text, so when accounts disagree show every value rather than "—"
+function focusText(entry) {
+  return [...entry.focuses].sort((a, b) => a.localeCompare(b)).join(" / ") || "—";
 }
 
 // ── Row builder ───────────────────────────────────────────────────────────────
@@ -149,6 +156,8 @@ function buildRow(entry, prices, quoteDetails, pricesLoading) {
   const instrTxt = instrArr.length === 1
     ? (INSTRUMENT_LABELS[instrArr[0]] ?? escHtml(instrArr[0]))
     : null;
+
+  const focusTxt = focusText(entry);
 
   // Price / value cells
   let priceCell, valueCell;
@@ -189,7 +198,8 @@ function buildRow(entry, prices, quoteDetails, pricesLoading) {
     <td>${originTxt ? originTxt : '<span class="dim">—</span>'}</td>
     <td>${typeTxt   ? typeTxt   : '<span class="dim">—</span>'}</td>
     <td>${(instrTxt && instrArr[0] !== "cash") ? instrTxt : '<span class="dim">—</span>'}</td>
-    <td class="align-right dividend-edit-cell">${dividendValueHtml} <button class="icon-btn dividend-edit-btn" title="Edit dividend rate">&#9998;</button></td>
+    <td class="dividend-edit-cell" data-filter-value="${escHtml(focusTxt)}">${entry.focuses.size ? escHtml(focusTxt) : '<span class="dim">—</span>'} <button class="icon-btn dividend-edit-btn" data-action="focus" title="Edit focus">&#9998;</button></td>
+    <td class="align-right dividend-edit-cell">${dividendValueHtml} <button class="icon-btn dividend-edit-btn" data-action="dividend" title="Edit dividend rate">&#9998;</button></td>
     ${priceCell}
     ${valueCell}
   `;
@@ -202,11 +212,43 @@ function buildRow(entry, prices, quoteDetails, pricesLoading) {
       window.open(stockAnalysisUrl(symbol, instr), "_blank", "noopener");
     });
   }
-  tr.querySelector(".dividend-edit-btn")?.addEventListener("click", () =>
+  tr.querySelector("[data-action='focus']").addEventListener("click", () =>
+    showFocusModal(symbol, [...entry.focuses])
+  );
+  tr.querySelector("[data-action='dividend']").addEventListener("click", () =>
     showDividendModal(symbol, entry.dividendPerShare, entry.dividendReinvested)
   );
 
   return tr;
+}
+
+function showFocusModal(symbol, focuses) {
+  const el = document.createElement("div");
+  el.className = "holding-form";
+  el.innerHTML = `
+    <h3>Focus — ${escHtml(symbol)}</h3>
+    <div class="form-group">
+      <label for="focus-input">Focus</label>
+      <input id="focus-input" type="text" class="form-input" placeholder="e.g. Technology" maxlength="40"
+        list="focus-list" autocomplete="off" value="${escHtml(focuses[0] ?? "")}">
+      <datalist id="focus-list">
+        ${getFocusOptions().map((f) => `<option value="${escHtml(f)}"></option>`).join("")}
+      </datalist>
+    </div>
+    <p class="dim" style="font-size:0.85rem">Applies to ${escHtml(symbol)} in every account.</p>
+    <div class="form-actions">
+      <button class="btn btn-secondary" id="focus-cancel">Cancel</button>
+      <button class="btn btn-primary" id="focus-save">Save</button>
+    </div>
+  `;
+  const input = el.querySelector("#focus-input");
+  el.querySelector("#focus-cancel").addEventListener("click", () => Modal.close());
+  el.querySelector("#focus-save").addEventListener("click", () => {
+    updateFocusBySymbol(symbol, input.value.trim());
+    Modal.close();
+  });
+  Modal.open(el);
+  setTimeout(() => input.focus(), 50);
 }
 
 function showDividendModal(symbol, currentDps, currentDrip) {
@@ -461,6 +503,7 @@ export function renderAssetsView(
           <th>Origin</th>
           <th>Asset Class</th>
           <th>Instrument</th>
+          <th>Focus</th>
           <th class="align-right">Dividend</th>
           <th class="align-right">Price</th>
           <th class="align-right">Value</th>
@@ -478,10 +521,14 @@ export function renderAssetsView(
     tbody.appendChild(row);
   });
 
-  // Columns: Symbol, Shares, Origin, Asset Class, Instrument, Dividend, Price, Value
+  // Columns: Symbol, Shares, Origin, Asset Class, Instrument, Focus, Dividend, Price, Value
   attachTableFilter(
     tableWrapper.querySelector("table"),
-    [true, false, true, true, true, false, false, false]
+    [true, false, true, true, true,
+     { type: "select", options: entries.map(focusText) },
+     false, false, false],
+    {},
+    container
   );
 
   // ── Recompute pie charts from currently-visible rows only ────────────────────
@@ -514,11 +561,11 @@ export function renderAssetsView(
   tableWrapper.querySelector("table").addEventListener("change", updateCharts);
 
   // ── Visible-row value sum in the filter row's Value cell ─────────────────────
-  // The filter row's last <th> (Value column, index 7) is an empty cell — we
+  // The filter row's last <th> (Value column, index 8) is an empty cell — we
   // display the running sum of visible rows there.  It starts equal to Total
   // Value and updates live as the user types in any filter.
   const filterRow = tableWrapper.querySelector(".filter-row");
-  const valueTh   = filterRow?.querySelectorAll("th")[7] ?? null;
+  const valueTh   = filterRow?.querySelectorAll("th")[8] ?? null;
   const sumEl     = valueTh ? document.createElement("span") : null;
   if (sumEl) {
     sumEl.className = "filter-col-sum";
@@ -530,8 +577,8 @@ export function renderAssetsView(
     let sum = 0;
     tableWrapper.querySelectorAll("tbody tr").forEach((row) => {
       if (row.style.display === "none") return;
-      // Value cell is the 8th td (index 7); text is formatted currency or "—"
-      const text = (row.querySelectorAll("td")[7]?.textContent ?? "").trim();
+      // Value cell is the 9th td (index 8); text is formatted currency or "—"
+      const text = (row.querySelectorAll("td")[8]?.textContent ?? "").trim();
       const num  = parseFloat(text.replace(/[$,]/g, ""));
       if (!isNaN(num)) sum += num;
     });
@@ -549,7 +596,7 @@ export function renderAssetsView(
   // ── Effective dividend rate in the filter row's Dividend cell ────────────────
   // Sum of annual dividend $ (shares × dividendPerShare) over sum of value, for
   // currently visible rows only — recomputed alongside the Value column's sum.
-  const divTh    = filterRow?.querySelectorAll("th")[5] ?? null;
+  const divTh    = filterRow?.querySelectorAll("th")[6] ?? null;
   const divRateEl = divTh ? document.createElement("span") : null;
   if (divRateEl) {
     divRateEl.className = "filter-col-sum filter-col-sum-center";

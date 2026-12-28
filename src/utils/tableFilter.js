@@ -9,6 +9,9 @@
  *     { type:'select', options } → dropdown of provided string options
  *     false / null / undefined   → no filter cell
  *
+ * Cells are matched on their text, or on `data-filter-value` when the <td> has one
+ * (for cells that also contain buttons or badges).
+ *
  * Backward-compatible: passing `true` still works as a text filter.
  *
  * @param {object} [links]
@@ -123,7 +126,7 @@ export function attachTableFilter(table, descriptors, links = {}, stateKey = nul
       ths.forEach((th, i) => {
         if (!visible) return;
         const type = normalizeType(descriptors[i]);
-        const cellText = (cells[i]?.textContent ?? "").trim();
+        const cellText = (cells[i]?.dataset.filterValue ?? cells[i]?.textContent ?? "").trim();
 
         if (type === "text") {
           const val = (th.querySelector("input")?.value ?? "").trim().toLowerCase();

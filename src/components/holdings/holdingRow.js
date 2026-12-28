@@ -70,6 +70,10 @@ export function createHoldingRow(accountId, holding, prices, quoteDetails, price
     ? `<td>${INSTRUMENT_LABELS[holding.instrumentType] ?? escHtml(holding.instrumentType)}</td>`
     : `<td><span class="dim">—</span></td>`;
 
+  const focusCell = holding.focus
+    ? `<td>${escHtml(holding.focus)}</td>`
+    : `<td><span class="dim">—</span></td>`;
+
   const dps = (holding.dividendPerShare != null && holding.dividendPerShare > 0)
     ? holding.dividendPerShare : null;
   let dividendCell;
@@ -93,6 +97,7 @@ export function createHoldingRow(accountId, holding, prices, quoteDetails, price
     ${originCell}
     ${assetClassCell}
     ${instrumentCell}
+    ${focusCell}
     ${dividendCell}
     ${priceCell}
     ${valueCell}

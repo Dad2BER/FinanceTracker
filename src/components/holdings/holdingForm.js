@@ -1,5 +1,5 @@
 import { Modal } from "../ui/modal.js";
-import { addHolding, updateHolding } from "../../state.js";
+import { addHolding, updateHolding, getFocusOptions } from "../../state.js";
 
 export function showHoldingForm(accountId, holding = null) {
   const isEdit = holding !== null;
@@ -48,6 +48,14 @@ export function showHoldingForm(accountId, holding = null) {
         <option value="cash"         ${isEdit && holding.instrumentType === "cash"         ? "selected" : ""}>Cash</option>
         <option value="money-market" ${isEdit && holding.instrumentType === "money-market" ? "selected" : ""}>Money Market</option>
       </select>
+    </div>
+    <div class="form-group">
+      <label for="hf-focus">Focus</label>
+      <input id="hf-focus" type="text" class="form-input" placeholder="e.g. Technology" maxlength="40"
+        list="hf-focus-list" autocomplete="off" value="${isEdit ? escHtml(holding.focus || "") : ""}">
+      <datalist id="hf-focus-list">
+        ${getFocusOptions().map((f) => `<option value="${escHtml(f)}"></option>`).join("")}
+      </datalist>
     </div>
     <div class="form-group" id="hf-dividend-group">
       <label for="hf-dividend">Annual Dividend ($/share)</label>
@@ -135,11 +143,12 @@ export function showHoldingForm(accountId, holding = null) {
     const dividendRaw    = dividendInput.value.trim();
     const dividendPerShare = dividendRaw !== "" ? parseFloat(dividendRaw) : undefined;
     const dividendReinvested = dripCheckbox.checked;
+    const focus = el.querySelector("#hf-focus").value.trim();
 
     if (isEdit) {
-      updateHolding(accountId, holding.id, symbol, shares, origin, assetType, instrumentType, dividendPerShare, dividendReinvested);
+      updateHolding(accountId, holding.id, symbol, shares, origin, assetType, instrumentType, dividendPerShare, dividendReinvested, focus);
     } else {
-      addHolding(accountId, symbol, shares, origin, assetType, instrumentType, dividendPerShare, dividendReinvested);
+      addHolding(accountId, symbol, shares, origin, assetType, instrumentType, dividendPerShare, dividendReinvested, focus);
     }
     Modal.close();
   });

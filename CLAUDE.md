@@ -107,6 +107,8 @@ resolvePayeeName(tx) / getCheckForTransaction(tx)  // merchant for check-linked 
 recordAccountValue(accountId, date, value)
 updateHoldingDividend(accountId, holdingId, dividendPerShare)  // lightweight; currently unused (startup dividend fetch removed)
 updateDividendBySymbol(symbol, dividendPerShare, dividendReinvested)  // updates all holdings of a symbol
+updateFocusBySymbol(symbol, focus)  // sets/clears focus on all holdings of a symbol
+getFocusOptions() / getFocusForSymbol(symbol)  // suggestions / prefill for Focus inputs
 getRetirementInputs()
 saveRetirementInputs(inputs)    // updates _data + localStorage + async POST
 flushRetirementInputs(inputs)   // localStorage only — safe on every keystroke
@@ -122,7 +124,7 @@ getRetirementInputsFromStorage(profileId?)
 | Active profile | `financetracker_active_profile` | Profile switch |
 
 **`server.py` SQLite schema — `holdings` table columns:**
-`id`, `account_id`, `symbol`, `shares`, `origin`, `asset_type`, `sort_order`, `dividend_per_share` (REAL), `dividend_reinvested` (INTEGER 0/1)
+`id`, `account_id`, `symbol`, `shares`, `origin`, `asset_type`, `sort_order`, `dividend_per_share` (REAL), `dividend_reinvested` (INTEGER 0/1), `focus` (TEXT)
 - `dividend_rate` column also exists as a legacy stub (unused; superseded by `dividend_per_share`)
 - Schema migrations run at startup via `init_db()` using `ALTER TABLE … ADD COLUMN` wrapped in try/except — safe to re-run on existing databases.
 
@@ -197,8 +199,10 @@ This preserves focus so keyboard input (arrow keys, typing) keeps working after 
   assetType: "stock-fund" | "real-estate" | "company" | "crypto" | "bonds" | "cash",
   dividendPerShare: number,   // optional — annual dividend in $/share (e.g. 2.88)
   dividendReinvested: boolean, // optional — true if DRIP; excluded from Est. Annual Income
+  focus: string,              // optional — free-text theme, e.g. "Technology", "AI", "Consumer Staples"
 }
 ```
+- `focus` is free text (no managed list); inputs suggest values already in use via `getFocusOptions()` + `<datalist>`. It is stored per holding: the holding form edits one holding, the Assets view pencil sets it for that symbol in every account. When accounts disagree, Assets shows all values ("AI / Technology"). The importer pre-fills it for new holdings from the same symbol in another account.
 - `cash` holdings: price is always $1/share, symbol is a display label, skipped by price APIs.
 - Symbols are stored via `normalizeSymbol` (`src/utils/symbols.js`): uppercased, share classes written with a dash — `HEI'A` (Morgan Stanley), `BRK/B`, `BRK.B` all become `HEI-A`/`BRK-B`. Applied in add/update/import and fixed up on load by `initState` (saves once if anything changed). Finnhub is queried as `HEI.A` first, then `HEI-A` (`finnhubSymbolCandidates`).
 - **Cash holdings CAN have dividendPerShare** — money market funds like VMFXX and FDRXX earn yield this way.

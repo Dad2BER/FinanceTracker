@@ -237,7 +237,24 @@ export function getAccountValueHistory(accountId) {
 
 // ── Holding CRUD ──────────────────────────────────────────────────────────────
 
-export function addHolding(accountId, symbol, shares, origin, assetType, instrumentType, dividendPerShare, dividendReinvested) {
+// Distinct focus values in use across all accounts, sorted — suggestions for the
+// free-text Focus inputs.
+export function getFocusOptions() {
+  const set = new Set();
+  _data.accounts.forEach((a) => (a.holdings || []).forEach((h) => { if (h.focus) set.add(h.focus); }));
+  return [...set].sort((a, b) => a.localeCompare(b));
+}
+
+// Focus already assigned to this symbol in any account, or "".
+export function getFocusForSymbol(symbol) {
+  for (const a of _data.accounts) {
+    const match = (a.holdings || []).find((h) => h.symbol === symbol && h.focus);
+    if (match) return match.focus;
+  }
+  return "";
+}
+
+export function addHolding(accountId, symbol, shares, origin, assetType, instrumentType, dividendPerShare, dividendReinvested, focus) {
   const holding = {
     id: generateId(),
     symbol: normalizeSymbol(symbol),
@@ -247,6 +264,7 @@ export function addHolding(accountId, symbol, shares, origin, assetType, instrum
     ...(instrumentType ? { instrumentType } : {}),
     ...(dividendPerShare != null && dividendPerShare !== '' ? { dividendPerShare: parseFloat(dividendPerShare) } : {}),
     ...(dividendReinvested ? { dividendReinvested: true } : {}),
+    ...(focus ? { focus } : {}),
   };
   _data = {
     ..._data,
@@ -261,7 +279,7 @@ export function addHolding(accountId, symbol, shares, origin, assetType, instrum
   return holding;
 }
 
-export function updateHolding(accountId, holdingId, symbol, shares, origin, assetType, instrumentType, dividendPerShare, dividendReinvested) {
+export function updateHolding(accountId, holdingId, symbol, shares, origin, assetType, instrumentType, dividendPerShare, dividendReinvested, focus) {
   _data = {
     ..._data,
     accounts: _data.accounts.map((a) => {
@@ -277,6 +295,7 @@ export function updateHolding(accountId, holdingId, symbol, shares, origin, asse
           if (dividendPerShare != null && dividendPerShare !== '') updated.dividendPerShare = parseFloat(dividendPerShare);
           else delete updated.dividendPerShare;
           if (dividendReinvested) updated.dividendReinvested = true; else delete updated.dividendReinvested;
+          if (focus) updated.focus = focus; else delete updated.focus;
           return updated;
         }),
       };
@@ -321,6 +340,24 @@ export function updateDividendBySymbol(symbol, dividendPerShare, dividendReinves
   notify();
 }
 
+// Sets (or clears, when blank) the focus on every holding of a symbol.
+export function updateFocusBySymbol(symbol, focus) {
+  _data = {
+    ..._data,
+    accounts: _data.accounts.map((a) => ({
+      ...a,
+      holdings: a.holdings.map((h) => {
+        if (h.symbol !== symbol) return h;
+        const updated = { ...h };
+        if (focus) updated.focus = focus; else delete updated.focus;
+        return updated;
+      }),
+    })),
+  };
+  saveData(_data, _profileId);
+  notify();
+}
+
 export function deleteHolding(accountId, holdingId) {
   _data = {
     ..._data,
@@ -338,7 +375,7 @@ export function deleteHolding(accountId, holdingId) {
 // deletes: [{ holdingId }]
 // adds:    [{ symbol, shares, origin, assetType, instrumentType }]
 // updates: [{ holdingId, shares?, dividendPerShare? }] — only the fields present change
-// adds:    [{ symbol, shares, origin?, assetType?, instrumentType?, dividendPerShare? }]
+// adds:    [{ symbol, shares, origin?, assetType?, instrumentType?, dividendPerShare?, focus? }]
 export function applyHoldingsImport(accountId, { updates = [], deletes = [], adds = [] }) {
   const deleteIds = new Set(deletes.map((d) => d.holdingId));
   const updateMap = new Map(updates.map((u) => [u.holdingId, u]));
@@ -356,12 +393,13 @@ export function applyHoldingsImport(accountId, { updates = [], deletes = [], add
           if (u.dividendPerShare != null) updated.dividendPerShare = u.dividendPerShare;
           return updated;
         });
-      adds.forEach(({ symbol, shares, origin, assetType, instrumentType, dividendPerShare }) => {
+      adds.forEach(({ symbol, shares, origin, assetType, instrumentType, dividendPerShare, focus }) => {
         const h = { id: generateId(), symbol: normalizeSymbol(symbol), shares: parseFloat(shares) };
         if (origin)         h.origin         = origin;
         if (assetType)      h.assetType      = assetType;
         if (instrumentType) h.instrumentType = instrumentType;
         if (dividendPerShare != null) h.dividendPerShare = dividendPerShare;
+        if (focus)          h.focus          = focus;
         holdings.push(h);
       });
       return { ...a, holdings };

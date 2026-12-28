@@ -1,5 +1,5 @@
 import { Modal } from "../ui/modal.js";
-import { applyHoldingsImport } from "../../state.js";
+import { applyHoldingsImport, getFocusOptions, getFocusForSymbol } from "../../state.js";
 import { readXlsxRows } from "../../utils/xlsx.js";
 import { normalizeSymbol } from "../../utils/symbols.js";
 
@@ -411,6 +411,7 @@ export function showHoldingImportModal(account) {
           assetType:      isCashLikely ? "cash" : (hint.assetType || ""),
           instrumentType: isCashLikely ? (hint.instrumentType === "money-market" ? "money-market" : "cash")
                                        : (hint.instrumentType || ""),
+          focus:          getFocusForSymbol(row.symbol),
           skip:           false,
         });
       }
@@ -473,11 +474,23 @@ export function showHoldingImportModal(account) {
           <th>Origin</th>
           <th>Asset Class</th>
           <th>Instrument</th>
+          <th>Focus</th>
         </tr>
       </thead>
       <tbody id="hi-tbody"></tbody>
     `;
     wrap.appendChild(table);
+
+    // Suggestions shared by the Focus inputs of all new-holding rows
+    const focusList = document.createElement("datalist");
+    focusList.id = "hi-focus-list";
+    getFocusOptions().forEach((f) => {
+      const opt = document.createElement("option");
+      opt.value = f;
+      focusList.appendChild(opt);
+    });
+    wrap.appendChild(focusList);
+
     const tbody = table.querySelector("#hi-tbody");
 
     // Collect all checkboxes for select-all wiring
@@ -486,7 +499,7 @@ export function showHoldingImportModal(account) {
     function addSectionRow(label, cssClass, count) {
       const tr = document.createElement("tr");
       const td = document.createElement("td");
-      td.colSpan = 7;
+      td.colSpan = 8;
       td.className = `hi-section-header ${cssClass}`;
       td.textContent = label + ` (${count})`;
       tr.appendChild(td);
@@ -531,6 +544,9 @@ export function showHoldingImportModal(account) {
 
         const instrTd = document.createElement("td"); instrTd.className = "dim"; instrTd.style.fontSize = "0.85rem";
         instrTd.textContent = u.holding.instrumentType || "—"; tr.appendChild(instrTd);
+
+        const focusTd = document.createElement("td"); focusTd.className = "dim"; focusTd.style.fontSize = "0.85rem";
+        focusTd.textContent = u.holding.focus || "—"; tr.appendChild(focusTd);
       });
     }
 
@@ -565,6 +581,9 @@ export function showHoldingImportModal(account) {
 
         const instrTd = document.createElement("td"); instrTd.className = "dim"; instrTd.style.fontSize = "0.85rem";
         instrTd.textContent = d.holding.instrumentType || "—"; tr.appendChild(instrTd);
+
+        const focusTd = document.createElement("td"); focusTd.className = "dim"; focusTd.style.fontSize = "0.85rem";
+        focusTd.textContent = d.holding.focus || "—"; tr.appendChild(focusTd);
       });
     }
 
@@ -634,6 +653,20 @@ export function showHoldingImportModal(account) {
         // Apply initial lock state for cash-detected rows
         syncInstrumentLock();
         instrTd.appendChild(instrSel); tr.appendChild(instrTd);
+
+        // Focus — free text with suggestions
+        const focusTd = document.createElement("td");
+        const focusInput = document.createElement("input");
+        focusInput.type = "text";
+        focusInput.className = "form-input";
+        focusInput.style.cssText = "font-size:0.85rem;min-width:8rem";
+        focusInput.maxLength = 40;
+        focusInput.autocomplete = "off";
+        focusInput.setAttribute("list", "hi-focus-list");
+        focusInput.setAttribute("aria-label", `Focus for ${a.symbol}`);
+        focusInput.value = a.focus;
+        focusInput.addEventListener("input", () => { a.focus = focusInput.value.trim(); });
+        focusTd.appendChild(focusInput); tr.appendChild(focusTd);
       });
     }
 
@@ -704,6 +737,7 @@ export function showHoldingImportModal(account) {
             assetType:      a.assetType      || null,
             instrumentType: a.instrumentType || null,
             dividendPerShare: a.rawDiv,
+            focus:          a.focus          || null,
           })),
       });
 

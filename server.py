@@ -61,7 +61,8 @@ def init_db():
             sort_order           INTEGER NOT NULL DEFAULT 0,
             dividend_rate        REAL,
             dividend_per_share   REAL,
-            dividend_reinvested  INTEGER NOT NULL DEFAULT 0
+            dividend_reinvested  INTEGER NOT NULL DEFAULT 0,
+            focus                TEXT
         );
         CREATE TABLE IF NOT EXISTS categories (
             id   TEXT PRIMARY KEY,
@@ -205,6 +206,13 @@ def init_db():
     except sqlite3.OperationalError:
         pass  # Column already exists
 
+    # Add focus to holdings (free-text theme, e.g. "Technology", "AI")
+    try:
+        con.execute("ALTER TABLE holdings ADD COLUMN focus TEXT")
+        con.commit()
+    except sqlite3.OperationalError:
+        pass  # Column already exists
+
     # Add hidden to accounts (excludes closed accounts from the Portfolio page
     # while keeping their historical data intact everywhere else)
     try:
@@ -327,6 +335,8 @@ def load_state(profile_id):
                 holding["assetType"] = h["asset_type"]
             if h["instrument_type"]:
                 holding["instrumentType"] = h["instrument_type"]
+            if h["focus"]:
+                holding["focus"] = h["focus"]
             if h["dividend_per_share"] is not None:
                 holding["dividendPerShare"] = h["dividend_per_share"]
             if h["dividend_reinvested"]:
@@ -592,8 +602,8 @@ def save_state(data, profile_id):
                 for idx, h in enumerate(acc.get("holdings", [])):
                     con.execute(
                         "INSERT INTO holdings "
-                        "(id, account_id, symbol, shares, origin, asset_type, instrument_type, sort_order, dividend_per_share, dividend_reinvested) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        "(id, account_id, symbol, shares, origin, asset_type, instrument_type, sort_order, dividend_per_share, dividend_reinvested, focus) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (
                             h["id"],
                             acc["id"],
@@ -605,6 +615,7 @@ def save_state(data, profile_id):
                             idx,
                             h.get("dividendPerShare"),
                             1 if h.get("dividendReinvested") else 0,
+                            h.get("focus") or None,
                         )
                     )
                 for t in acc.get("transactions", []):

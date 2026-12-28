@@ -144,6 +144,7 @@ export function renderHoldingList(
             <th>Origin</th>
             <th>Asset Class</th>
             <th>Instrument</th>
+            <th>Focus</th>
             <th class="align-right">Dividend</th>
             <th class="align-right">Price</th>
             <th class="align-right">Value</th>
@@ -157,10 +158,12 @@ export function renderHoldingList(
     account.holdings.forEach((holding) => {
       tbody.appendChild(createHoldingRow(account.id, holding, prices, quoteDetails, pricesLoading));
     });
-    // Columns: Symbol, Shares, Origin, Type, Dividend, Price, Value, Actions
+    // Columns: Symbol, Shares, Origin, Asset Class, Instrument, Focus, Dividend, Price, Value, Actions
     attachTableFilter(
       tableWrapper.querySelector("table"),
-      [true, false, true, true, false, false, false, false],
+      [true, false, true, true, false,
+       { type: "select", options: account.holdings.map((h) => h.focus || "—") },
+       false, false, false, false],
       {},
       container
     );
