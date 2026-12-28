@@ -1,6 +1,6 @@
 import { formatCurrency } from "../../utils/currency.js";
 import { createLoadingSpinner } from "../ui/loadingSpinner.js";
-import { attachTableFilter } from "../../utils/tableFilter.js";
+import { attachTableFilter, columnSelect } from "../../utils/tableFilter.js";
 import { Modal } from "../ui/modal.js";
 import { updateDividendBySymbol, updateFocusBySymbol, getFocusOptions } from "../../state.js";
 import { createPieChart } from "../dashboard/pieChart.js";
@@ -585,16 +585,10 @@ export function renderAssetsView(
     tbody.appendChild(row);
   });
 
-  // Dropdown filter offering exactly the values displayed in that column
-  const columnSelect = (i) => ({
-    type: "select",
-    options: [...tbody.rows].map((r) => r.cells[i].dataset.filterValue ?? r.cells[i].textContent.trim()),
-  });
-
   // Columns: Symbol, Shares, Origin, Asset Class, Instrument, Focus, Dividend, Price, Value
   attachTableFilter(
     tableWrapper.querySelector("table"),
-    [true, false, columnSelect(2), columnSelect(3), columnSelect(4), columnSelect(5),
+    [true, false, ...[2, 3, 4, 5].map((i) => columnSelect(tbody, i)),
      false, false, false],
     {},
     container

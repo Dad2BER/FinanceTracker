@@ -225,6 +225,20 @@ export function attachTableFilter(table, descriptors, links = {}, stateKey = nul
 }
 
 /**
+ * Select descriptor offering exactly the values displayed in one column.
+ * Call after the rows have been added to `tbody`.
+ */
+export function columnSelect(tbody, colIdx) {
+  return {
+    type: "select",
+    options: [...tbody.rows].map((r) => {
+      const cell = r.cells[colIdx];
+      return cell.dataset.filterValue ?? cell.textContent.trim();
+    }),
+  };
+}
+
+/**
  * Clears the saved filter state for a given container element.
  * Call this in navigateTo() so filter state resets when the user navigates away.
  */

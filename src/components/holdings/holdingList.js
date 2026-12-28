@@ -7,7 +7,7 @@ import { formatCurrency } from "../../utils/currency.js";
 import { createLoadingSpinner } from "../ui/loadingSpinner.js";
 import { deleteAccount } from "../../state.js";
 import { showConfirmDialog } from "../ui/confirmDialog.js";
-import { attachTableFilter } from "../../utils/tableFilter.js";
+import { attachTableFilter, columnSelect } from "../../utils/tableFilter.js";
 
 /**
  * Renders the account detail / holdings view into `container`.
@@ -161,8 +161,7 @@ export function renderHoldingList(
     // Columns: Symbol, Shares, Origin, Asset Class, Instrument, Focus, Dividend, Price, Value, Actions
     attachTableFilter(
       tableWrapper.querySelector("table"),
-      [true, false, true, true, false,
-       { type: "select", options: account.holdings.map((h) => h.focus || "—") },
+      [true, false, ...[2, 3, 4, 5].map((i) => columnSelect(tbody, i)),
        false, false, false, false],
       {},
       container
