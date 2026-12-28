@@ -585,11 +585,16 @@ export function renderAssetsView(
     tbody.appendChild(row);
   });
 
+  // Dropdown filter offering exactly the values displayed in that column
+  const columnSelect = (i) => ({
+    type: "select",
+    options: [...tbody.rows].map((r) => r.cells[i].dataset.filterValue ?? r.cells[i].textContent.trim()),
+  });
+
   // Columns: Symbol, Shares, Origin, Asset Class, Instrument, Focus, Dividend, Price, Value
   attachTableFilter(
     tableWrapper.querySelector("table"),
-    [true, false, true, true, true,
-     { type: "select", options: entries.map(focusText) },
+    [true, false, columnSelect(2), columnSelect(3), columnSelect(4), columnSelect(5),
      false, false, false],
     {},
     container
