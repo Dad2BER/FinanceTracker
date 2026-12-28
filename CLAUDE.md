@@ -203,6 +203,7 @@ This preserves focus so keyboard input (arrow keys, typing) keeps working after 
 }
 ```
 - `focus` is free text (no managed list); inputs suggest values already in use via `getFocusOptions()` + `<datalist>`. It is stored per holding: the holding form edits one holding, the Assets view pencil sets it for that symbol in every account. When accounts disagree, Assets shows all values ("AI / Technology"). The importer pre-fills it for new holdings from the same symbol in another account.
+- Assets view charts (2×2: Tax Treatment, Origin, Asset Class, Focus) reflect only the visible (filtered) rows. By Focus shows the 8 largest focuses and folds the rest into "Other" (listed in its tooltip); the portfolio's top 8 keep a fixed color under any filter. Untagged holdings show as "No Focus".
 - `cash` holdings: price is always $1/share, symbol is a display label, skipped by price APIs.
 - Symbols are stored via `normalizeSymbol` (`src/utils/symbols.js`): uppercased, share classes written with a dash — `HEI'A` (Morgan Stanley), `BRK/B`, `BRK.B` all become `HEI-A`/`BRK-B`. Applied in add/update/import and fixed up on load by `initState` (saves once if anything changed). Finnhub is queried as `HEI.A` first, then `HEI-A` (`finnhubSymbolCandidates`).
 - **Cash holdings CAN have dividendPerShare** — money market funds like VMFXX and FDRXX earn yield this way.

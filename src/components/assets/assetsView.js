@@ -45,6 +45,11 @@ const ASSET_CLASS_META = {
   cash:          { label: "Cash",         color: "#64748b" },
 };
 
+// Focus is free text, so colors are assigned at render time from this fixed order
+// (chosen so neighbouring slices stay distinguishable, including when colorblind).
+const FOCUS_COLORS = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"];
+const NO_FOCUS = "";  // map key for holdings without a focus
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function escHtml(str) {
@@ -74,6 +79,12 @@ function addShares(map, key, shares) {
   map.set(key, (map.get(key) ?? 0) + shares);
 }
 
+// Unlike the other breakdowns, holdings without a focus are kept (as "No Focus")
+function addFocusShares(entry, h) {
+  const key = h.focus || NO_FOCUS;
+  entry.sharesByFocus.set(key, (entry.sharesByFocus.get(key) ?? 0) + h.shares);
+}
+
 function aggregateHoldings(accounts) {
   const map = new Map();
   const assetAccounts = accounts.filter((a) => a.accountType !== "ledger");
@@ -95,6 +106,7 @@ function aggregateHoldings(accounts) {
         addShares(e.sharesByTaxType, taxType, h.shares);
         addShares(e.sharesByOrigin, h.origin, h.shares);
         addShares(e.sharesByType, h.assetType, h.shares);
+        addFocusShares(e, h);
       } else {
         const e = {
           symbol:             h.symbol,
@@ -112,10 +124,12 @@ function aggregateHoldings(accounts) {
           sharesByTaxType: new Map(),
           sharesByOrigin:  new Map(),
           sharesByType:    new Map(),
+          sharesByFocus:   new Map(),
         };
         addShares(e.sharesByTaxType, taxType, h.shares);
         addShares(e.sharesByOrigin, h.origin, h.shares);
         addShares(e.sharesByType, h.assetType, h.shares);
+        addFocusShares(e, h);
         map.set(h.symbol, e);
       }
     });
@@ -301,6 +315,52 @@ function buildSlices(map, metaMap) {
     .sort((a, b) => b.value - a.value);
 }
 
+/** Focus → value over the given entries, using current prices. */
+function sumByFocus(entries, prices) {
+  const byFocus = new Map();
+  entries.forEach((e) => {
+    const price = e.isCash ? 1 : (prices ? prices[e.symbol] : undefined);
+    if (price === undefined) return;
+    e.sharesByFocus.forEach((sh, key) => byFocus.set(key, (byFocus.get(key) ?? 0) + sh * price));
+  });
+  return byFocus;
+}
+
+/**
+ * Largest focuses in the visible rows as slices, the rest folded into "Other".
+ * `topFocuses` (the portfolio's largest, unfiltered) always keep their own color;
+ * smaller focuses that surface under a filter borrow the colors left over.
+ */
+function buildFocusSlices(byFocus, topFocuses) {
+  const ranked = [...byFocus.entries()]
+    .filter(([key, value]) => key !== NO_FOCUS && value > 0)
+    .sort((a, b) => b[1] - a[1]);
+  const shown = ranked.slice(0, FOCUS_COLORS.length);
+  const rest  = ranked.slice(FOCUS_COLORS.length);
+
+  const colorOf = new Map();
+  shown.forEach(([key]) => {
+    const i = topFocuses.indexOf(key);
+    if (i !== -1) colorOf.set(key, FOCUS_COLORS[i]);
+  });
+  const free = FOCUS_COLORS.filter((c) => ![...colorOf.values()].includes(c));
+  shown.forEach(([key]) => { if (!colorOf.has(key)) colorOf.set(key, free.shift()); });
+
+  const slices = shown.map(([key, value]) => ({ label: key, value, color: colorOf.get(key) }));
+  if (rest.length > 0) {
+    const restTotal = rest.reduce((sum, [, v]) => sum + v, 0);
+    slices.push({
+      label: rest.length === 1 ? rest[0][0] : `Other – ${rest.length} more`,
+      value: restTotal,
+      color: "#94a3b8",
+      title: rest.map(([key, v]) => `${key}: ${formatCurrency(v)}`).join("\n"),
+    });
+  }
+  const none = byFocus.get(NO_FOCUS) ?? 0;
+  if (none > 0) slices.push({ label: "No Focus", value: none, color: "#475569" });
+  return slices;
+}
+
 function buildChartCard(title) {
   const card = document.createElement("div");
   card.className = "summary-card";
@@ -351,6 +411,7 @@ function renderChartBody(body, slices) {
       const pct = total > 0 ? ((slice.value / total) * 100).toFixed(1) : "0.0";
       const item = document.createElement("div");
       item.className = "legend-item";
+      item.title = slice.title ?? `${slice.label}: ${formatCurrency(slice.value)}`;
       item.innerHTML = `
         <span class="legend-dot" style="background:${slice.color}"></span>
         <span class="legend-label">${escHtml(slice.label)} (${formatCurrency(slice.value)})</span>
@@ -469,25 +530,28 @@ export function renderAssetsView(
   }
   container.appendChild(totalEl);
 
-  // ── Summary pie charts (Tax Treatment / Origin / Asset Class) ────────────────
+  // ── Summary pie charts (Tax Treatment / Origin / Asset Class / Focus) ────────────────
   // These reflect only the rows currently visible in the table below — they are
   // recomputed whenever the table's filters change.
   const chartsGrid = document.createElement("div");
   chartsGrid.className = "assets-charts-grid";
 
-  let taxChartBody = null, originChartBody = null, classChartBody = null;
+  let taxChartBody = null, originChartBody = null, classChartBody = null, focusChartBody = null;
   if (pricesLoading) {
     chartsGrid.appendChild(buildLoadingChartCard("By Tax Treatment"));
     chartsGrid.appendChild(buildLoadingChartCard("By Origin"));
     chartsGrid.appendChild(buildLoadingChartCard("By Asset Class"));
+    chartsGrid.appendChild(buildLoadingChartCard("By Focus"));
   } else {
     const taxCard    = buildChartCard("By Tax Treatment");
     const originCard = buildChartCard("By Origin");
     const classCard  = buildChartCard("By Asset Class");
+    const focusCard  = buildChartCard("By Focus");
     taxChartBody    = taxCard.body;
     originChartBody = originCard.body;
     classChartBody  = classCard.body;
-    chartsGrid.append(taxCard.card, originCard.card, classCard.card);
+    focusChartBody  = focusCard.body;
+    chartsGrid.append(taxCard.card, originCard.card, classCard.card, focusCard.card);
   }
   container.appendChild(chartsGrid);
 
@@ -532,14 +596,22 @@ export function renderAssetsView(
   );
 
   // ── Recompute pie charts from currently-visible rows only ────────────────────
+  const topFocuses = [...sumByFocus(entries, prices).entries()]
+    .filter(([key]) => key !== NO_FOCUS)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, FOCUS_COLORS.length)
+    .map(([key]) => key);
+
   function updateCharts() {
     if (!taxChartBody) return; // prices still loading — spinner cards shown instead
 
     const byTax = new Map(), byOrigin = new Map(), byClass = new Map();
+    const visibleEntries = [];
     tableWrapper.querySelectorAll("tbody tr").forEach((row) => {
       if (row.style.display === "none") return;
       const entry = rowEntryMap.get(row);
       if (!entry) return;
+      visibleEntries.push(entry);
       const price = entry.isCash ? 1 : (prices ? prices[entry.symbol] : undefined);
       if (price === undefined) return;
       entry.sharesByTaxType.forEach((sh, key) => addValue(byTax, key, sh * price));
@@ -554,6 +626,7 @@ export function renderAssetsView(
     renderChartBody(taxChartBody, taxSlices);
     renderChartBody(originChartBody, originSlices);
     renderChartBody(classChartBody, classSlices);
+    renderChartBody(focusChartBody, buildFocusSlices(sumByFocus(visibleEntries, prices), topFocuses));
   }
 
   updateCharts();

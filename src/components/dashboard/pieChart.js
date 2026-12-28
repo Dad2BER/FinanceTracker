@@ -65,6 +65,14 @@ export function createPieChart(slices, total, centerLabel = "TOTAL") {
     }
   }
 
+  // Hover tooltip per slice
+  svg.querySelectorAll("path").forEach((p, i) => {
+    const s = active.length === 1 ? active[0] : active[i];
+    const title = svgEl("title");
+    title.textContent = `${s.label}: ${formatCompact(s.value)} (${((s.value / total) * 100).toFixed(1)}%)`;
+    p.appendChild(title);
+  });
+
   // Center label
   if (total > 0) {
     const label = svgEl("text", {
